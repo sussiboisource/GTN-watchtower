@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GTN Watchtower — Finance Intelligence Dashboard</title>
+  <!-- Safe Polyfill for Sandboxed Storage Access in Teams / SharePoint / Sandboxed iFrames -->
+  <script>
+    (function() {
+      function createSafeStorage() {
+        var store = {};
+        return {
+          getItem: function(key) { return store[key] || null; },
+          setItem: function(key, val) { store[key] = String(val); },
+          removeItem: function(key) { delete store[key]; },
+          clear: function() { store = {}; },
+          key: function(i) { return Object.keys(store)[i] || null; },
+          get length() { return Object.keys(store).length; }
+        };
+      }
+      try {
+        var dummy = window.localStorage;
+        if (!dummy) throw new Error("localStorage undefined");
+      } catch (e) {
+        try {
+          Object.defineProperty(window, 'localStorage', {
+            value: createSafeStorage(), writable: true, configurable: true
+          });
+        } catch(err) {}
+      }
+      try {
+        var dummy2 = window.sessionStorage;
+        if (!dummy2) throw new Error("sessionStorage undefined");
+      } catch (e) {
+        try {
+          Object.defineProperty(window, 'sessionStorage', {
+            value: createSafeStorage(), writable: true, configurable: true
+          });
+        } catch(err) {}
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <!-- Chart.js and Zoom Plugin -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+</head>
+<body>
+
+  <div class="app-container">
+
+    <!-- ── Top Header ────────────────── -->
+    <header class="app-header" id="mainHeader">
+      <div class="header-left">
+        <!-- Sidebar Toggle Button to save real estate -->
+        <button class="btn btn-secondary" id="toggleSidebarBtn" title="Collapse / Expand Division Sidebar">
+          <span class="btn-icon">☰</span> Show Divisions
+        </button>
+
+        <div class="logo-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div>
+          <h1>GTN Watchtower</h1>
+          <p class="brand-sub">Finance Intelligence · Executive PM & TM Decision Tree</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="meta-pill" id="periodMeta">Period: Loading...</div>
+        <div class="meta-pill" id="loadedMeta">Loaded: —</div>
+
+        <!-- Light / Dark Mode Toggle Button -->
+        <button class="btn btn-secondary" id="themeToggleBtn" title="Toggle Light / Dark Theme" style="padding: 6px 14px; font-weight: 700;">
+          <span class="btn-icon" id="themeToggleIcon">🌙</span> <span id="themeToggleLabel">Dark</span>
+        </button>
+
+        <!-- Top Header Division Selector -->
+        <div class="period-selector">
+          <label for="headerDivSelect">Division</label>
+          <select id="headerDivSelect" class="dark-select">
+            <!-- Populated dynamically by JS -->
+          </select>
+        </div>
+
+        <!-- Time Grain Selector: Day, Week, Month, Quarter, Year -->
+        <div class="period-selector">
+          <label for="timeGrainSelect">Grain</label>
+          <select id="timeGrainSelect" class="dark-select">
+            <option value="month" selected>Monthly</option>
+            <option value="quarter">Quarterly</option>
+            <option value="year">Yearly</option>
+          </select>
+        </div>
+
+        <div class="period-selector">
+          <label for="monthSelect">Period</label>
+          <select id="monthSelect" class="dark-select"></select>
+        </div>
+
+
+
+
+
+        <!-- Period Comparison Button for PMs & TMs -->
+        <button class="btn btn-secondary" id="openCompareBtn" title="Compare current period against a baseline period for PMs & TMs">
+          <span class="btn-icon">📊</span> Compare Periods
+        </button>
+
+        <button class="btn btn-secondary" id="refreshBtn" aria-label="Refresh data from BigQuery">
+          <span class="btn-icon">↻</span> Refresh
+        </button>
+      </div>
+    </header>
+
+    <!-- ── Main Panel: Division List + Division Analysis ──────────────── -->
+    <div class="main-panel" style="margin-top: 16px;">
+
+      <!-- Left: Division Ranking List (MINIMIZED BY DEFAULT) -->
+      <aside class="division-panel collapsed" id="divisionPanel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Select Division to Inspect</h2>
+            <span class="panel-subtitle" id="divisionCount">Loading...</span>
+          </div>
+          <button class="panel-close-btn" id="closeDivisionPanelBtn" title="Minimize Division Sidebar">◀</button>
+        </div>
+        <div class="division-list" id="divisionList">
+          <div class="loading-state">
+            <div class="spinner"></div>
+            <p>Connecting to BigQuery via Google CLI...</p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right: Line-by-Line Sequential Analysis Panel -->
+      <main class="analysis-panel" id="analysisPanel">
+
+        <!-- 🧠 Executive Intelligence Briefing — Auto-Generated System Insights -->
+        <div class="intel-briefing-card" id="intelligenceBriefingCard">
+          <div class="intel-briefing-header">
+            <div class="intel-briefing-icon">🧠</div>
+            <div>
+              <h2 class="intel-briefing-title">Executive Intelligence Briefing</h2>
+              <p class="intel-briefing-sub">System-generated risk assessment across all divisions</p>
+            </div>
+            <button class="collapse-btn" id="collapseIntelBtn" title="Minimize / Expand Briefing">▼ Minimize</button>
+          </div>
+          <div class="collapsible-content" id="intelCollapsibleBody">
+            <div class="intel-briefing-body" id="intelBriefingBody">
+              <div class="loading-state">
+                <div class="spinner"></div>
+                <p>Analyzing division risk profiles...</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Empty State (hidden once briefing loads) -->
+        <div class="empty-state hidden" id="emptyState">
+          <div class="empty-icon">🔍</div>
+          <h2>Select a Division</h2>
+          <p>Choose a division from the top header or expand the left ranking list to trigger the GTN Decision Tree.</p>
+        </div>
+
+        <!-- Level 1: GTN 4-Lens Risk Diagnostics (ONLY Level 1 AT TOP) -->
+        <div class="chart-card hidden" id="lensBreakdownCard" style="margin-bottom: 16px;">
+          <div class="chart-card-header">
+            <div>
+              <span class="dt-level-pill" style="margin-bottom:4px; display:inline-block;">Level 1 Risk Diagnostics</span>
+              <h3 class="chart-title">GTN 4-Lens Risk Diagnostics (<span class="target-div-label">Division</span>)</h3>
+              <p class="chart-subtitle">ACT = Breach (>3% gap) · CHECK = Watchlist · TAIL = Stable</p>
+            </div>
+            <button class="collapse-btn" id="collapseLensBtn" title="Minimize / Expand Diagnostics">▼ Minimize</button>
+          </div>
+          <div class="collapsible-content" id="lensCollapsibleBody">
+            <div class="lens-grid" id="lensGrid"></div>
+          </div>
+        </div>
+
+        <!-- 💡 Self-Guided Financial Anomaly Discovery Prompts (MOVED UP — before charts) -->
+        <div class="chart-card hidden" id="discoveryCard">
+          <div class="chart-card-header">
+            <div>
+              <h3 class="chart-title">💡 Self-Guided Financial Anomaly Discovery</h3>
+              <p class="chart-subtitle">Click any question to discover anomalies — <strong>breach-active questions glow automatically</strong></p>
+            </div>
+          </div>
+
+          <div class="discovery-questions-grid">
+            <button class="discovery-btn" id="qMarginDiscBtn">
+              <span class="disc-icon">📉</span>
+              <div class="disc-text">
+                <strong>Why is Net Sales % dropping in <span class="target-div-label">Division</span>?</strong>
+                <p>Check if discount expansion is outstripping gross sales growth.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qHqLeakageBtn">
+              <span class="disc-icon">📍</span>
+              <div class="disc-text">
+                <strong>Which Territory HQs have the highest leakage ₹?</strong>
+                <p>Highlight HQs with GTN leakage > 10% in this division.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qReturnsBtn">
+              <span class="disc-icon">📦</span>
+              <div class="disc-text">
+                <strong>Are product returns eroding profitability?</strong>
+                <p>Identify stockists with abnormal sales return rates.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qChannelDiscBtn">
+              <span class="disc-icon">🏷️</span>
+              <div class="disc-text">
+                <strong>Which Channel Partners receive disproportionate discounts?</strong>
+                <p>Identify high-discount retail/distributor channels causing margin erosion.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qLens3GapBtn">
+              <span class="disc-icon">📊</span>
+              <div class="disc-text">
+                <strong>Is discounted product growth outpacing non-discounted sales?</strong>
+                <p>Evaluate Lens 3 growth gap & channel volume shifts toward discounted lines.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qSkuBrandBtn">
+              <span class="disc-icon">🎯</span>
+              <div class="disc-text">
+                <strong>Which SKUs or Brands drive the bulk of GTN leakage?</strong>
+                <p>Pinpoint top product lines responsible for deduction claims.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qAnomaliesBtn">
+              <span class="disc-icon">⚠️</span>
+              <div class="disc-text">
+                <strong>Which divisions/HQs have sudden sales or leakage spikes?</strong>
+                <p>Detect MAD statistical volume anomalies and trajectory shifts.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qRealizationGapBtn">
+              <span class="disc-icon">💰</span>
+              <div class="disc-text">
+                <strong>What is the net revenue realization efficiency?</strong>
+                <p>Quantify total lost revenue gap from gross list price to net collected.</p>
+              </div>
+            </button>
+
+            <button class="discovery-btn" id="qRedHqsBtn">
+              <span class="disc-icon">🚨</span>
+              <div class="disc-text">
+                <strong>Which territory HQs are flagged as Red (Critical Risk)?</strong>
+                <p>Filter Red HQs with ≥ 2 active breaches requiring immediate field audit.</p>
+              </div>
+            </button>
+          </div>
+
+          <!-- Auto-Generated Discovery Findings -->
+          <div class="discovery-auto-findings" id="discoveryAutoFindings"></div>
+
+          <div class="discovery-result-box hidden" id="discoveryResultBox">
+            <div class="disc-res-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <div class="disc-res-title" id="discResTitle">Anomaly Finding</div>
+              <button class="collapse-btn" id="minimizeDiscResBtn" title="Minimize Result Box">▲ Minimize</button>
+            </div>
+            <div id="discResText">—</div>
+          </div>
+        </div>
+
+        <!-- LINE 1: Chart 1 — Net Sales % over Time (Multi-Division Overlay) -->
+        <div class="chart-card hidden" id="chart1Card">
+          <div class="chart-card-header">
+            <div>
+              <h3 class="chart-title">Chart 1: Net Sales % over Time (<span class="target-div-label">Division</span>)</h3>
+              <p class="chart-subtitle">Compare Net Sales % Trends across multiple divisions · Grain: <span id="chart1GrainLabel">Month</span> (Hold Ctrl + Scroll to Zoom)</p>
+            </div>
+            
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <!-- Reset Zoom Button -->
+              <button class="btn btn-secondary reset-zoom-btn" id="resetZoomChart1Btn" title="Reset Zoom to 100%">🔍 Reset Zoom</button>
+
+              <!-- Multi-Division Selector Checkboxes -->
+              <div class="multi-select-pill-group" id="chart1DivMultiSelect">
+                <span class="multi-select-label">Plot Divisions:</span>
+                <label class="pill-checkbox"><input type="checkbox" value="Vaccines" checked> Vaccines</label>
+                <label class="pill-checkbox"><input type="checkbox" value="Specialty" checked> Specialty</label>
+                <label class="pill-checkbox"><input type="checkbox" value="Prescription" checked> Prescription</label>
+                <label class="pill-checkbox"><input type="checkbox" value="Consumer Healthcare" checked> Consumer</label>
+                <label class="pill-checkbox"><input type="checkbox" value="Nutrition" checked> Nutrition</label>
+              </div>
+            </div>
+          </div>
+          <div class="chart-wrapper">
+            <canvas id="marginChart" aria-label="Net sales % over time line chart"></canvas>
+          </div>
+
+          <!-- Eye-Catching Summary Banner 1 -->
+          <div class="eye-catcher-banner" id="banner1">
+            <div class="banner-badge">📈 Revenue Growth Leader</div>
+            <div class="banner-content" id="banner1Content">
+              <strong>Vaccines</strong> retains highest Net Sales % (88.08%) while <strong>Prescription</strong> exhibits greatest discount expansion (+2.4pp).
+            </div>
+          </div>
+        </div>
+
+        <!-- LINE 2: Chart 2 — GTN % vs HQ Revenue (Bubble Chart with Dimension Selector) -->
+        <div class="chart-card hidden" id="chart2Card">
+          <div class="chart-card-header" id="hqCardHeader">
+            <div style="display:flex; align-items:center; gap:16px;">
+              <div>
+                <h3 class="chart-title">Chart 2: GTN Leakage % vs. Revenue (<span class="target-div-label">Division</span>)</h3>
+                <p class="chart-subtitle">Bubble Size = Absolute GTN Leakage ₹ (Hold Ctrl + Scroll to Zoom)</p>
+              </div>
+
+              <!-- Dimension Selector: Territory HQ | Brand | SKU | Channel Partner -->
+              <div class="period-selector" style="margin-left: 20px;">
+                <label for="dimensionSelect" style="color:var(--indigo-light); font-weight:700;">Dimension:</label>
+                <select id="dimensionSelect" class="dark-select">
+                  <option value="hq" selected>Territory HQ</option>
+                  <option value="brand">Brand</option>
+                  <option value="sku">SKU</option>
+                  <option value="partner">Channel Partner</option>
+                </select>
+              </div>
+            </div>
+            
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <button class="btn btn-secondary reset-zoom-btn" id="resetZoomChart2Btn" title="Reset Zoom to 100%">🔍 Reset Zoom</button>
+              <button class="collapse-btn" id="collapseHqChartBtn" title="Minimize / Expand Chart">▼ Minimize</button>
+            </div>
+          </div>
+          <div class="collapsible-content" id="hqChartCollapsibleBody">
+            <div class="chart-wrapper" style="height: 280px;">
+              <canvas id="bubbleChart" aria-label="GTN % vs HQ Revenue bubble chart"></canvas>
+            </div>
+          </div>
+
+          <!-- Eye-Catching Summary Banner 2 -->
+          <div class="eye-catcher-banner" id="banner2">
+            <div class="banner-badge leak">💸 Leakage Hotspot Insight</div>
+            <div class="banner-content" id="banner2Content">
+              Top absolute GTN leakage detected in <strong>New Delhi East</strong> (₹9.87 Lakh) & <strong>Pune Metro</strong> (GTN Leakage: 11.4%).
+            </div>
+          </div>
+        </div>
+
+        <!-- LINE 3: Chart 3 — Discount Rate % vs Net Revenue % (Multi-Channel Breakdown) -->
+        <div class="chart-card hidden" id="chart3Card">
+          <div class="chart-card-header">
+            <div>
+              <h3 class="chart-title">Chart 3: Channel Discount Rate % vs. Net Revenue % (<span class="target-div-label">Division</span>)</h3>
+              <p class="chart-subtitle">Compare Discount Expansion vs Net Margin across Commercial Channels (Hold Ctrl + Scroll to Zoom)</p>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <button class="btn btn-secondary reset-zoom-btn" id="resetZoomChart3Btn" title="Reset Zoom to 100%">🔍 Reset Zoom</button>
+
+              <!-- Multi-Channel Selector Pills -->
+              <div class="multi-select-pill-group" id="chart3ChannelMultiSelect">
+                <span class="multi-select-label">Plot Channels:</span>
+                <label class="pill-checkbox"><input type="checkbox" value="Retail Chain" checked> Retail</label>
+                <label class="pill-checkbox"><input type="checkbox" value="Hospital" checked> Hospital</label>
+                <label class="pill-checkbox"><input type="checkbox" value="Distributor" checked> Distributor</label>
+                <label class="pill-checkbox"><input type="checkbox" value="E-Commerce" checked> E-Commerce</label>
+              </div>
+            </div>
+          </div>
+          <div class="chart-wrapper">
+            <canvas id="discountVsRevenueChart" aria-label="Discount % vs Revenue % line graph"></canvas>
+          </div>
+
+          <!-- Eye-Catching Summary Banner 3 -->
+          <div class="eye-catcher-banner" id="banner3">
+            <div class="banner-badge disc">🏷️ Promotional Channel Takeaway</div>
+            <div class="banner-content" id="banner3Content">
+              <strong>Distributor</strong> channel accounts for highest discount rate exposure (8.6%) with <strong>Hospital</strong> maintaining lowest return rate.
+            </div>
+          </div>
+        </div>
+
+        <!-- Level 2 Executive Summary Header (AFTER CHARTS) -->
+        <div class="dt-header-card hidden" id="divisionHeaderCard">
+          <div class="dt-header-top">
+            <div>
+              <div class="dt-badge-group">
+                <span class="dt-level-pill">Level 2 Executive Summary</span>
+                <span class="dt-period-pill" id="dtPeriod">—</span>
+              </div>
+              <h2 class="dt-title" id="dtDivisionName">Division</h2>
+              <p class="dt-subtitle">Division GTN Financial Deep-Dive & Multi-Series Trend Diagnostics</p>
+            </div>
+
+            <div class="dt-header-right">
+              <div class="dt-status-box">
+                <span class="dt-status-label">GTN Risk Status:</span>
+                <span class="status-badge" id="dtStatusBadge">● —</span>
+              </div>
+              <button class="btn btn-secondary" id="inspectDivBtn" style="padding: 6px 14px; font-size: 11px;">🔍 Executive Focus</button>
+            </div>
+          </div>
+
+          <!-- Quick Metrics Row Spanning 100% Full Width -->
+          <div class="dt-metrics-row">
+            <div class="dt-metric">
+              <span class="dt-metric-label">Net Sales %</span>
+              <span class="dt-metric-value" id="dtNetMargin">—</span>
+              <span class="dt-metric-trend" id="dtMarginTrend"></span>
+            </div>
+            <div class="dt-metric">
+              <span class="dt-metric-label">Discount Rate</span>
+              <span class="dt-metric-value" id="dtDiscountRate">—</span>
+              <span class="dt-metric-trend" id="dtDiscountTrend"></span>
+            </div>
+            <div class="dt-metric">
+              <span class="dt-metric-label">Leakage ₹</span>
+              <span class="dt-metric-value" id="dtLeakage">—</span>
+            </div>
+            <div class="dt-metric">
+              <span class="dt-metric-label">Severity</span>
+              <span class="dt-metric-value" id="dtSeverity">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Level 3 Risk Diagnostics: 7 Executive Financial KPI Cards (AFTER CHARTS) -->
+        <div class="chart-card hidden" id="kpiLevel3Card" style="margin-bottom: 16px;">
+          <div class="chart-card-header">
+            <div>
+              <span class="dt-level-pill" style="margin-bottom:4px; display:inline-block;">Level 3 Risk Diagnostics</span>
+              <h3 class="chart-title" style="font-size:16px;">Financial KPI Leakage Summary (<span class="target-div-label">Division</span>)</h3>
+              <p class="chart-subtitle">Gross Sales Value, Net Revenue, GTN Leakage, and Realization Share</p>
+            </div>
+          </div>
+          <div class="kpi-grid" aria-label="Summary KPIs" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); padding: 12px 0 4px;">
+            <div class="kpi-card">
+              <div class="kpi-icon-wrap" style="background:rgba(99,102,241,0.15); color:#818cf8;">💵</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Gross Sales Value</div>
+                <div class="kpi-value" id="totalGrossSales">—</div>
+                <div class="kpi-subtext">Total Gross Revenue (₹)</div>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-icon-wrap margin-icon">📈</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Net Sales Revenue</div>
+                <div class="kpi-value" id="totalNetSales" style="color:var(--green-light);">—</div>
+                <div class="kpi-subtext">Retained Revenue (₹)</div>
+              </div>
+            </div>
+
+            <div class="kpi-card kpi-leakage">
+              <div class="kpi-icon-wrap leak-icon">💸</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Total GTN Leakage</div>
+                <div class="kpi-value" id="totalLeakage" style="color:var(--red-light);">—</div>
+                <div class="kpi-subtext">Deductions + Returns</div>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-icon-wrap" style="background:rgba(245,158,11,0.15); color:#fbbf24;">🏷️</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Avg GTN Leakage %</div>
+                <div class="kpi-value" id="avgLeakagePct">—</div>
+                <div class="kpi-subtext">Deductions ÷ Gross Sales</div>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-icon-wrap" style="background:rgba(6,182,212,0.15); color:#22d3ee;">📊</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Avg Discount Rate %</div>
+                <div class="kpi-value" id="avgDiscountRate">—</div>
+                <div class="kpi-subtext">Promotional Discount Share</div>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-icon-wrap" style="background:rgba(16,185,129,0.15); color:#34d399;">💹</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Net Realization %</div>
+                <div class="kpi-value" id="overallNetMargin" style="color:var(--green-light);">—</div>
+                <div class="kpi-subtext">Net Retained Realization</div>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-icon-wrap" style="background:rgba(239,68,68,0.15); color:#f87171;">🚨</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Red Risk Leakage %</div>
+                <div class="kpi-value" id="redLeakageShare" style="color:var(--red-light);">—</div>
+                <div class="kpi-subtext">Share in Critical Divisions</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- (Discovery Questions Card moved to above Chart 1) -->
+
+        <!-- LINE 6: Level 2 — Scrollable Dimension Breakdown Table with Excel-Style Sort -->
+        <div class="chart-card hidden" id="hqDrillDownCard">
+          <div class="chart-card-header">
+            <div style="display:flex; align-items:center; gap:16px;">
+              <div>
+                <h3 class="chart-title"><span id="breakdownTableTitle">Territory HQ Breakdown</span> (<span class="target-div-label">Division</span>)</h3>
+                <p class="chart-subtitle">Click any table column header to sort Excel-style</p>
+              </div>
+
+              <!-- Subcategory / Dimension Selector for Breakdown Table -->
+              <div class="period-selector" style="margin-left: 20px;">
+                <label for="tableDimensionSelect" style="color:var(--indigo-light); font-weight:700;">Subcategory:</label>
+                <select id="tableDimensionSelect" class="dark-select">
+                  <option value="hq" selected>Territory HQ</option>
+                  <option value="brand">Brand</option>
+                  <option value="sku">SKU</option>
+                  <option value="partner">Channel Partner</option>
+                </select>
+              </div>
+            </div>
+            <button class="collapse-btn" id="collapseHqBtn" title="Minimize / Expand HQ Section">▼ Minimize</button>
+          </div>
+          
+          <div class="collapsible-content" id="hqCollapsibleBody">
+            <div class="table-responsive scrollable-table-wrap">
+              <table class="data-table" id="hqDataTable">
+                <thead>
+                  <tr>
+                    <th class="sortable-th" data-col="hq_name"><span id="colNameLabel">HQ Name</span> <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="city">Location <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="net_sales_inr">Net Revenue (₹) <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="gtn_leakage_pct">GTN Leakage % <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="discount_rate_pct">Discount Rate % <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="absolute_leakage_inr">Leakage ₹ <span class="sort-icon">⇅</span></th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="hqTableBody">
+                  <!-- Filled dynamically by JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- LINE 7: Level 3 — Scrollable Stockist Breakdown Table -->
+        <div class="chart-card hidden" id="stockistDrillDownCard">
+          <div class="chart-card-header" id="stockistCardHeader">
+            <div>
+              <h3 class="chart-title">Level 3: Stockist (Channel Partner) Breakdown</h3>
+              <p class="chart-subtitle">Inspecting Stockists in HQ: <strong id="selectedHqLabel">—</strong></p>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="collapse-btn" id="collapseStockistBtn" title="Minimize / Expand Stockist Section">▼ Minimize</button>
+              <button class="btn btn-secondary" id="closeStockistBtn" style="padding: 4px 10px; font-size: 11px;">✕ Close</button>
+            </div>
+          </div>
+
+          <div class="collapsible-content" id="stockistCollapsibleBody">
+            <div class="table-responsive scrollable-table-wrap">
+              <table class="data-table" id="stockistDataTable">
+                <thead>
+                  <tr>
+                    <th class="sortable-th" data-col="stockist_name">Stockist Name <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="gross_sales_inr">Gross Sales (₹) <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="net_margin_pct">Net Margin % <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="discount_rate_pct">Discount Rate % <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="return_rate_pct">Returns % <span class="sort-icon">⇅</span></th>
+                    <th class="sortable-th" data-col="absolute_leakage_inr">Leakage ₹ <span class="sort-icon">⇅</span></th>
+                  </tr>
+                </thead>
+                <tbody id="stockistTableBody">
+                  <!-- Filled dynamically by JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </main>
+    </div>
+
+  </div><!-- /.app-container -->
+
+  <!-- ── Period Comparison Modal for PMs & TMs with Side-by-Side Charts ─────────────────────── -->
+  <div class="modal-overlay hidden" id="compareModal">
+    <div class="modal-card compare-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>📊 PM & TM Period Comparison Benchmark & Visualizations</h2>
+          <p class="modal-subtitle">Compare Current Period against Baseline Period side-by-side with Delta Variance and Visual Trend Charts</p>
+        </div>
+        <button class="modal-close-btn" id="closeCompareModalBtn">&times;</button>
+      </div>
+
+      <div class="modal-controls-bar">
+        <div class="period-selector">
+          <label>Current Period:</label>
+          <select id="compareCurrentSelect" class="dark-select"></select>
+        </div>
+
+        <div class="compare-vs-badge">VS</div>
+
+        <div class="period-selector">
+          <label>Baseline Period:</label>
+          <select id="compareBaselineSelect" class="dark-select"></select>
+        </div>
+      </div>
+
+      <!-- Comparison Delta Table -->
+      <div class="table-responsive scrollable-table-wrap" style="max-height: 250px;">
+        <table class="data-table" id="compareDataTable">
+          <thead>
+            <tr>
+              <th class="sortable-th" data-col="division">Division <span class="sort-icon">⇅</span></th>
+              <th>Status Shift</th>
+              <th class="sortable-th" data-col="currMargin">Net Margin % (Curr vs Base) <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="marginDiff">Margin Delta <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="currDisc">Discount Rate % (Curr vs Base) <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="discDiff">Discount Delta <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="currLeak">Leakage ₹ (Curr vs Base) <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="leakDiff">Leakage Variance <span class="sort-icon">⇅</span></th>
+            </tr>
+          </thead>
+          <tbody id="compareTableBody">
+            <!-- Rendered by JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Comparison 3 Charts Section (Current Period vs Baseline Period) -->
+      <div class="compare-charts-grid" style="display:grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px;">
+        <div class="chart-card compare-expandable-card" id="compareCard1" style="padding:14px; cursor:pointer;" title="Click to Expand Chart">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h4 class="chart-title" style="font-size:12px; margin:0;">Chart 1: Net Margin % Comparison</h4>
+            <button class="btn btn-secondary expand-compare-btn" id="expandCompareChart1Btn" style="padding:2px 8px; font-size:10px;">🔍 Expand View</button>
+          </div>
+          <div class="chart-wrapper" style="height: 180px;">
+            <canvas id="compareChart1Canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="chart-card compare-expandable-card" id="compareCard2" style="padding:14px; cursor:pointer;" title="Click to Expand Chart">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h4 class="chart-title" style="font-size:12px; margin:0;">Chart 2: Leakage % vs Revenue Bubble</h4>
+            <button class="btn btn-secondary expand-compare-btn" id="expandCompareChart2Btn" style="padding:2px 8px; font-size:10px;">🔍 Expand View</button>
+          </div>
+          <div class="chart-wrapper" style="height: 180px;">
+            <canvas id="compareChart2Canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="chart-card compare-expandable-card" id="compareCard3" style="padding:14px; cursor:pointer;" title="Click to Expand Chart">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h4 class="chart-title" style="font-size:12px; margin:0;">Chart 3: Discount Rate % Comparison</h4>
+            <button class="btn btn-secondary expand-compare-btn" id="expandCompareChart3Btn" style="padding:2px 8px; font-size:10px;">🔍 Expand View</button>
+          </div>
+          <div class="chart-wrapper" style="height: 180px;">
+            <canvas id="compareChart3Canvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── Entity Inspector / Deep Dive Overview Modal ───────────────── -->
+  <div class="modal-overlay hidden" id="entityModal">
+    <div class="modal-card compare-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="entityModalTitle">🔍 Entity Focus Overview</h2>
+          <p class="modal-subtitle" id="entityModalSub">Executive summary and detailed breakdown</p>
+        </div>
+        <button class="modal-close-btn" id="closeEntityModalBtn">&times;</button>
+      </div>
+
+      <div class="kpi-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="kpi-card" style="padding:14px;">
+          <div class="kpi-body">
+            <div class="kpi-label">Gross Revenue</div>
+            <div class="kpi-value" id="entityGrossVal" style="font-size:20px;">—</div>
+          </div>
+        </div>
+        <div class="kpi-card" style="padding:14px;">
+          <div class="kpi-body">
+            <div class="kpi-label">Net Sales %</div>
+            <div class="kpi-value" id="entityNetVal" style="font-size:20px; color:var(--green-light);">—</div>
+          </div>
+        </div>
+        <div class="kpi-card" style="padding:14px;">
+          <div class="kpi-body">
+            <div class="kpi-label">Absolute Leakage ₹</div>
+            <div class="kpi-value" id="entityLeakVal" style="font-size:20px; color:var(--red-light);">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-responsive scrollable-table-wrap">
+        <table class="data-table" id="entityHqTable">
+          <thead>
+            <tr>
+              <th class="sortable-th" data-col="hq_name">Territory HQ <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="city">Location <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="net_sales_inr">Net Revenue (₹) <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="gtn_leakage_pct">GTN Leakage % <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="discount_rate_pct">Discount Rate % <span class="sort-icon">⇅</span></th>
+              <th class="sortable-th" data-col="absolute_leakage_inr">Leakage ₹ <span class="sort-icon">⇅</span></th>
+            </tr>
+          </thead>
+          <tbody id="entityHqTableBody">
+            <!-- Rendered by JS -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Fullscreen High-Res Chart Zoom & Lightbox Modal ───────────────── -->
+  <div class="modal-overlay hidden" id="chartExpandModal" style="z-index: 10000;">
+    <div class="modal-card" style="width: 90vw; max-width: 1200px; max-height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div>
+          <h2 id="expandedChartTitle">🔍 Interactive Chart Zoom Inspection</h2>
+          <p class="modal-subtitle" id="expandedChartSubtitle">Hold Ctrl + Scroll to zoom in/out or drag to pan across periods and dimensions</p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <button class="btn btn-secondary reset-zoom-btn" id="resetZoomExpandedChartBtn" title="Reset Zoom to 100%">🔍 Reset Zoom</button>
+          <button class="modal-close-btn" id="closeChartExpandModalBtn">&times;</button>
+        </div>
+      </div>
+      <div class="chart-wrapper" style="flex: 1; height: 520px; min-height: 400px; padding: 12px;">
+        <canvas id="expandedChartCanvas"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
